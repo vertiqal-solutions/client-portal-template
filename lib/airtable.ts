@@ -1,5 +1,4 @@
 import Airtable from 'airtable';
-import { unstable_cache } from 'next/cache';
 import type {
   AirtableRecord,
   Company,
@@ -21,6 +20,8 @@ import {
   filterInvoicesByRetainer,
   limitRecords,
 } from './airtable-filters';
+import { cache, CACHE_TTL } from './airtable/cache';
+import { rateLimiter } from './airtable/rate-limiter';
 
 // Initialize Airtable client
 const airtable = new Airtable({
@@ -28,9 +29,6 @@ const airtable = new Airtable({
 });
 
 const base = airtable.base(process.env.AIRTABLE_BASE_ID!);
-
-// Cache duration: 5 minutes (300 seconds)
-const CACHE_REVALIDATE = 300;
 
 // Table IDs from schema
 export const TABLES = {
@@ -179,11 +177,19 @@ function transformInvoice(
 
 // Query functions with company filtering
 
-// Cached contact lookup by email
-const _getContactByEmail = async (
+export async function getContactByEmail(
   email: string
-): Promise<CleanContact | null> => {
+): Promise<CleanContact | null> {
+  const cacheKey = `contacts:email:${email.toLowerCase()}`;
+
+  // Check cache first
+  const cached = cache.get<CleanContact | null>(cacheKey);
+  if (cached !== null) return cached;
+
   try {
+    // Rate limit before API call
+    await rateLimiter.acquire();
+
     const records = await base(TABLES.contacts)
       .select({
         filterByFormula: `LOWER({Email}) = LOWER('${email}')`,
@@ -191,74 +197,97 @@ const _getContactByEmail = async (
       })
       .firstPage();
 
-    if (records.length === 0) return null;
+    const result =
+      records.length === 0
+        ? null
+        : transformContact(records[0] as unknown as AirtableRecord<Contact>);
 
-    return transformContact(records[0] as unknown as AirtableRecord<Contact>);
+    // Store in cache
+    cache.set(cacheKey, result, CACHE_TTL.CONTACTS);
+
+    return result;
   } catch (error) {
     console.error('Error fetching contact by email:', error);
     throw error;
   }
-};
+}
 
-export const getContactByEmail = unstable_cache(
-  _getContactByEmail,
-  ['contact-by-email'],
-  { revalidate: CACHE_REVALIDATE, tags: ['contacts'] }
-);
-
-// Cached company lookup by ID
-const _getCompanyById = async (
+export async function getCompanyById(
   companyId: string
-): Promise<CleanCompany | null> => {
+): Promise<CleanCompany | null> {
+  const cacheKey = `companies:id:${companyId}`;
+
+  // Check cache first
+  const cached = cache.get<CleanCompany | null>(cacheKey);
+  if (cached !== null) return cached;
+
   try {
+    // Rate limit before API call
+    await rateLimiter.acquire();
+
     const record = await base(TABLES.companies).find(companyId);
-    return transformCompany(record as unknown as AirtableRecord<Company>);
+    const result = transformCompany(
+      record as unknown as AirtableRecord<Company>
+    );
+
+    // Store in cache
+    cache.set(cacheKey, result, CACHE_TTL.COMPANIES);
+
+    return result;
   } catch (error) {
     console.error('Error fetching company:', error);
     return null;
   }
-};
+}
 
-export const getCompanyById = unstable_cache(
-  _getCompanyById,
-  ['company-by-id'],
-  { revalidate: CACHE_REVALIDATE, tags: ['companies'] }
-);
+export async function getAllCompanies(): Promise<CleanCompany[]> {
+  const cacheKey = 'companies:all';
 
-// Cached fetch all companies
-const _getAllCompanies = async (): Promise<CleanCompany[]> => {
+  // Check cache first
+  const cached = cache.get<CleanCompany[]>(cacheKey);
+  if (cached !== null) return cached;
+
   try {
+    // Rate limit before API call
+    await rateLimiter.acquire();
+
     const records = (await base(TABLES.companies)
       .select({
         sort: [{ field: 'Name', direction: 'asc' }],
       })
       .all()) as unknown as AirtableRecord<Company>[];
 
-    return records.map((record) => transformCompany(record));
+    const result = records.map((record) => transformCompany(record));
+
+    // Store in cache
+    cache.set(cacheKey, result, CACHE_TTL.COMPANIES);
+
+    return result;
   } catch (error) {
     console.error('Error fetching all companies:', error);
     return [];
   }
-};
+}
 
-export const getAllCompanies = unstable_cache(
-  _getAllCompanies,
-  ['all-companies'],
-  { revalidate: CACHE_REVALIDATE, tags: ['companies'] }
-);
+async function getAllRetainers(): Promise<AirtableRecord<Retainer>[]> {
+  const cacheKey = 'retainers:all';
 
-// Cached fetch all retainers
-const _getAllRetainers = async (): Promise<AirtableRecord<Retainer>[]> => {
+  // Check cache first
+  const cached = cache.get<AirtableRecord<Retainer>[]>(cacheKey);
+  if (cached !== null) return cached;
+
+  // Rate limit before API call
+  await rateLimiter.acquire();
+
   const allRetainers = (await base(TABLES.retainers)
     .select()
     .all()) as unknown as AirtableRecord<Retainer>[];
-  return allRetainers;
-};
 
-const getAllRetainers = unstable_cache(_getAllRetainers, ['all-retainers'], {
-  revalidate: CACHE_REVALIDATE,
-  tags: ['retainers'],
-});
+  // Store in cache
+  cache.set(cacheKey, allRetainers, CACHE_TTL.RETAINERS);
+
+  return allRetainers;
+}
 
 export async function getRetainerForCompany(
   companyId: string,
@@ -277,21 +306,27 @@ export async function getRetainerForCompany(
   }
 }
 
-// Cached fetch all time entries
-const _getAllTimeEntries = async (): Promise<AirtableRecord<TimeEntry>[]> => {
+async function getAllTimeEntries(): Promise<AirtableRecord<TimeEntry>[]> {
+  const cacheKey = 'timeTracking:all';
+
+  // Check cache first
+  const cached = cache.get<AirtableRecord<TimeEntry>[]>(cacheKey);
+  if (cached !== null) return cached;
+
+  // Rate limit before API call
+  await rateLimiter.acquire();
+
   const allRecords = (await base(TABLES.timeTracking)
     .select({
       sort: [{ field: 'Date', direction: 'desc' }],
     })
     .all()) as unknown as AirtableRecord<TimeEntry>[];
-  return allRecords;
-};
 
-const getAllTimeEntries = unstable_cache(
-  _getAllTimeEntries,
-  ['all-time-entries'],
-  { revalidate: CACHE_REVALIDATE, tags: ['timeTracking'] }
-);
+  // Store in cache
+  cache.set(cacheKey, allRecords, CACHE_TTL.TIME_ENTRIES);
+
+  return allRecords;
+}
 
 export async function getTimeEntries(
   retainerId: string | null,
@@ -325,22 +360,27 @@ export async function getTimeEntries(
   }
 }
 
-// Cached fetch all invoices
-const _getAllInvoices = async (): Promise<
-  AirtableRecord<RetainerInvoice>[]
-> => {
+async function getAllInvoices(): Promise<AirtableRecord<RetainerInvoice>[]> {
+  const cacheKey = 'invoices:all';
+
+  // Check cache first
+  const cached = cache.get<AirtableRecord<RetainerInvoice>[]>(cacheKey);
+  if (cached !== null) return cached;
+
+  // Rate limit before API call
+  await rateLimiter.acquire();
+
   const allRecords = (await base(TABLES.invoices)
     .select({
       sort: [{ field: 'Invoice Date', direction: 'desc' }],
     })
     .all()) as unknown as AirtableRecord<RetainerInvoice>[];
-  return allRecords;
-};
 
-const getAllInvoices = unstable_cache(_getAllInvoices, ['all-invoices'], {
-  revalidate: CACHE_REVALIDATE,
-  tags: ['invoices'],
-});
+  // Store in cache
+  cache.set(cacheKey, allRecords, CACHE_TTL.INVOICES);
+
+  return allRecords;
+}
 
 export async function getInvoices(
   retainerId: string | null,
@@ -368,6 +408,9 @@ export async function getInvoiceById(
   isSuperAdmin: boolean = false
 ): Promise<CleanInvoice | null> {
   try {
+    // Rate limit before API call
+    await rateLimiter.acquire();
+
     const record = await base(TABLES.invoices).find(invoiceId);
     const invoice = transformInvoice(
       record as unknown as AirtableRecord<RetainerInvoice>
@@ -383,6 +426,9 @@ export async function getInvoiceById(
       .fields as any;
     const retainerId = fields['Retainers']?.[0];
     if (!retainerId) return null;
+
+    // Rate limit before API call
+    await rateLimiter.acquire();
 
     const retainer = await base(TABLES.retainers).find(retainerId);
     const retainerFields = (retainer as unknown as AirtableRecord<Retainer>)
@@ -405,6 +451,9 @@ export async function getTimeEntriesForInvoice(
   invoiceId: string
 ): Promise<CleanTimeEntry[]> {
   try {
+    // Rate limit before API call
+    await rateLimiter.acquire();
+
     // Fetch all time entries sorted by date (ascending for invoice detail)
     const allRecords = await base(TABLES.timeTracking)
       .select({
