@@ -3,7 +3,13 @@
  * These functions handle the filtering logic consistently across the app
  */
 
-import type { AirtableRecord, Retainer, TimeEntry, RetainerInvoice } from '@/types/airtable'
+import type {
+  AirtableRecord,
+  Retainer,
+  TimeEntry,
+  RetainerInvoice,
+  Task,
+} from '@/types/airtable'
 
 /**
  * Filter retainers by company ID
@@ -99,6 +105,28 @@ export function filterInvoicesByRetainer(
 }
 
 /**
+ * Filter tasks by retainer ID
+ */
+export function filterTasksByRetainer(
+  records: AirtableRecord<Task>[],
+  retainerId: string | null
+): AirtableRecord<Task>[] {
+  // If no retainer specified, return all
+  if (!retainerId) {
+    return records
+  }
+
+  // Filter for tasks where Related Client Retainer field includes this retainer ID
+  return records.filter((record) => {
+    const fields = record.fields as Record<string, unknown>
+    const retainers = Array.isArray(fields['Related Client Retainer'])
+      ? (fields['Related Client Retainer'] as string[])
+      : []
+    return retainers.includes(retainerId)
+  })
+}
+
+/**
  * Apply limit to records
  */
 export function limitRecords<T>(records: T[], limit?: number): T[] {
@@ -107,4 +135,3 @@ export function limitRecords<T>(records: T[], limit?: number): T[] {
   }
   return records.slice(0, limit)
 }
-

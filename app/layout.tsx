@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Vertiqal Client Portal",
+  title: "Client Portal Template",
   description: "View your retainer summary, time tracking, and invoices",
 };
 

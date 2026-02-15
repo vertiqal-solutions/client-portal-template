@@ -141,3 +141,11 @@ export interface CleanInvoice {
   totalHours: number
 }
 
+export interface CleanTask {
+  id: string
+  name: string
+  headline?: string
+  status: 'Todo' | 'In progress' | 'Done'
+  dateFinished?: string
+  description?: string
+}

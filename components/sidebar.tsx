@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Clock,
   FileText,
+  CheckSquare,
   Menu,
   X,
   Shield,
@@ -20,6 +21,7 @@ const navigation = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
   { name: 'Time Tracking', href: '/time-tracking', icon: Clock },
   { name: 'Invoices', href: '/invoices', icon: FileText },
+  { name: 'Tasks', href: '/tasks', icon: CheckSquare },
 ]
 
 interface SidebarProps {
@@ -49,9 +51,9 @@ export function Sidebar({
       <div className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-sidebar border-b border-sidebar-border p-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 bg-primary rounded-md flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">V</span>
+            <span className="text-primary-foreground font-bold text-sm">P</span>
           </div>
-          <span className="font-semibold text-lg">Vertiqal</span>
+          <span className="font-semibold text-lg">Portal</span>
         </div>
         <Button
           variant="ghost"
@@ -82,10 +84,10 @@ export function Sidebar({
         <div className="p-6 border-b border-sidebar-border">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-              <span className="text-primary-foreground font-bold text-lg">V</span>
+              <span className="text-primary-foreground font-bold text-lg">P</span>
             </div>
             <div>
-              <h1 className="font-bold text-lg">Vertiqal</h1>
+              <h1 className="font-bold text-lg">Portal</h1>
               <p className="text-xs text-muted-foreground">Client Portal</p>
             </div>
           </div>
@@ -148,4 +150,3 @@ export function Sidebar({
     </>
   )
 }
-

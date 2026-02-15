@@ -51,4 +51,5 @@ export const CACHE_TTL = {
   RETAINERS: 5 * 60 * 1000, // 5 minutes (changes sometimes)
   TIME_ENTRIES: 2 * 60 * 1000, // 2 minutes (changes frequently)
   INVOICES: 5 * 60 * 1000, // 5 minutes (changes sometimes)
+  TASKS: 2 * 60 * 1000, // 2 minutes (changes frequently)
 };

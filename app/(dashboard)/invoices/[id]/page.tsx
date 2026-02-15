@@ -21,8 +21,9 @@ export default async function InvoiceDetailPage({
 }: InvoiceDetailPageProps) {
   const { id } = await params
   const { companyId, isSuperAdmin } = await getCompanyAccess()
+  const viewingAllCompanies = isSuperAdmin && companyId === '*'
 
-  const invoice = await getInvoiceById(id, companyId, isSuperAdmin)
+  const invoice = await getInvoiceById(id, companyId, viewingAllCompanies)
 
   if (!invoice) {
     notFound()
@@ -246,4 +247,3 @@ export default async function InvoiceDetailPage({
     </div>
   )
 }
-

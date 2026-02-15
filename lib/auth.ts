@@ -11,7 +11,10 @@ export class UnauthorizedError extends Error {
 }
 
 // Superadmin emails with full access
-const SUPERADMIN_EMAILS = ['theunis@vertiqal.co.za']
+const SUPERADMIN_EMAILS = (process.env.SUPERADMIN_EMAILS ?? '')
+  .split(',')
+  .map((email) => email.trim().toLowerCase())
+  .filter(Boolean)
 
 export interface CompanyAccess {
   companyId: string
@@ -127,4 +130,3 @@ export function verifyCompanyAccess(resourceCompanyId: string, userCompanyId: st
     throw new UnauthorizedError('Access denied: Resource does not belong to your company')
   }
 }
-

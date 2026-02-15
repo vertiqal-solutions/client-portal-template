@@ -6,11 +6,13 @@ import type {
   Retainer,
   TimeEntry,
   RetainerInvoice,
+  Task,
   CleanCompany,
   CleanContact,
   CleanRetainer,
   CleanTimeEntry,
   CleanInvoice,
+  CleanTask,
 } from '@/types/airtable';
 import {
   filterRetainersByCompany,
@@ -18,6 +20,7 @@ import {
   filterTimeEntriesByMonth,
   filterTimeEntriesByInvoice,
   filterInvoicesByRetainer,
+  filterTasksByRetainer,
   limitRecords,
 } from './airtable-filters';
 import { cache, CACHE_TTL } from './airtable/cache';
@@ -84,6 +87,14 @@ export const FIELDS = {
     advanceHours: 'Advance Hours',
     overageHours: 'Overage Hours',
     totalHours: 'Total Hours This Invoice',
+  },
+  tasks: {
+    name: 'Name',
+    headline: 'Headline (Description)',
+    status: 'Status',
+    dateFinished: 'Date Finished',
+    description: 'Description',
+    relatedRetainer: 'Related Client Retainer',
   },
 } as const;
 
@@ -172,6 +183,35 @@ function transformInvoice(
       fields[FIELDS.invoices.totalHours] ||
       fields['Total Hours This Invoice'] ||
       0,
+  };
+}
+
+function transformTask(record: AirtableRecord<Task>): CleanTask {
+  const fields = record.fields as Record<string, unknown>;
+
+  const statusValue = fields[FIELDS.tasks.status] || fields['Status'];
+  const dateFinishedValue =
+    fields[FIELDS.tasks.dateFinished] || fields['Date Finished'];
+  const status =
+    statusValue === 'Todo' ||
+    statusValue === 'In progress' ||
+    statusValue === 'Done'
+      ? statusValue
+      : 'Todo';
+  return {
+    id: record.id,
+    name:
+      (fields[FIELDS.tasks.name] as string) ||
+      (fields['Name'] as string) ||
+      '',
+    headline: ((
+      fields[FIELDS.tasks.headline] ||
+      fields['Headline (Description)'] ||
+      fields['Headline']) as string | undefined),
+    status,
+    dateFinished: (dateFinishedValue as string) || '',
+    description: (fields[FIELDS.tasks.description] ||
+      fields['Description']) as string | undefined,
   };
 }
 
@@ -470,6 +510,48 @@ export async function getTimeEntriesForInvoice(
     return filtered.map((record) => transformTimeEntry(record));
   } catch (error) {
     console.error('Error fetching invoice time entries:', error);
+    throw error;
+  }
+}
+
+async function getAllTasks(): Promise<AirtableRecord<Task>[]> {
+  const cacheKey = 'tasks:all';
+
+  // Check cache first
+  const cached = cache.get<AirtableRecord<Task>[]>(cacheKey);
+  if (cached !== null) return cached;
+
+  // Rate limit before API call
+  await rateLimiter.acquire();
+
+  const allRecords = (await base(TABLES.tasks)
+    .select({
+      sort: [{ field: 'Date Finished', direction: 'desc' }],
+    })
+    .all()) as unknown as AirtableRecord<Task>[];
+
+  // Store in cache
+  cache.set(cacheKey, allRecords, CACHE_TTL.TASKS);
+
+  return allRecords;
+}
+
+export async function getTasks(
+  retainerId: string | null,
+  isSuperAdmin: boolean = false
+): Promise<CleanTask[]> {
+  try {
+    const allRecords = await getAllTasks();
+
+    // Use centralized filter function (skip if super admin viewing all)
+    const filtered =
+      !isSuperAdmin && retainerId
+        ? filterTasksByRetainer(allRecords, retainerId)
+        : allRecords;
+
+    return filtered.map((record) => transformTask(record));
+  } catch (error) {
+    console.error('Error fetching tasks:', error);
     throw error;
   }
 }
